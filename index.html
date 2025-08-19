@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Rotas para a Campanha do Agasalho</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Leaflet Routing Machine CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+
+    <style>
+        body { 
+            font-family: sans-serif; 
+            margin: 0; 
+            padding: 0; 
+        }
+        #map-container { 
+            position: relative; 
+            height: 100vh; 
+            width: 100%; 
+        }
+        #map { 
+            height: 100%; 
+            width: 100%; 
+        }
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+            width: 300px;
+        }
+        #controls h2 {
+            font-size: 18px;
+            margin: 0 0 15px 0;
+            font-weight: bold;
+            color: #333;
+        }
+        .input-container {
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            padding: 5px 0;
+            margin-bottom: 10px;
+            position: relative;
+        }
+        .input-wrapper {
+            display: flex;
+            align-items: center;
+            padding: 5px 10px;
+        }
+        .input-wrapper:first-child {
+            border-bottom: 1px solid #eee;
+        }
+        .input-wrapper input {
+            flex-grow: 1;
+            border: none;
+            padding: 8px 0;
+            font-size: 14px;
+            outline: none;
+            background-color: transparent;
+        }
+        .input-wrapper input::placeholder {
+            color: #aaa;
+        }
+        .icon {
+            width: 20px;
+            height: 20px;
+            margin-right: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .icon.start-icon {
+            background-color: #007bff;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 0 0 2px #007bff;
+        }
+        .icon.end-icon {
+            color: #d9534f;
+            font-size: 20px;
+        }
+        .btn-container {
+            display: flex;
+            gap: 10px;
+        }
+        .btn-container button {
+            flex-grow: 1;
+        }
+        #trace-manual-btn {
+            width: 100%;
+            padding: 12px;
+            background-color: #0078FF;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        #trace-manual-btn:hover {
+            background-color: #005bb5;
+        }
+        .option-button {
+            width: 100%;
+            padding: 12px;
+            background-color: #f0f0f0;
+            color: #333;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            text-align: center;
+        }
+        .option-button:hover {
+            background-color: #e0e0e0;
+        }
+        .active-option {
+            background-color: #0078FF;
+            color: white;
+            border-color: #0078FF;
+        }
+        .manual-input {
+            display: none;
+        }
+        #loader {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 1001;
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #3498db;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 2s linear infinite;
+            display: none;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="map-container">
+        <div id="map"></div>
+        <div id="controls">
+            <h2>Encontre o local de coleta</h2>
+            <p style="font-size: 14px; color: #666; margin-top: -5px; margin-bottom: 15px;">Escolha uma das opções abaixo:</p>
+            <div class="btn-container">
+                <button id="btn-auto" class="option-button active-option">Minha Localização</button>
+                <button id="btn-manual" class="option-button">Digitar Endereço</button>
+            </div>
+            
+            <div id="auto-section">
+                <p id="status" style="font-size: 14px; text-align: center; color: #666; margin-top: 15px;">Aguardando locais da campanha...</p>
+            </div>
+
+            <div id="manual-section" class="manual-input">
+                <div class="input-container" style="margin-top: 15px;">
+                    <div class="input-wrapper">
+                        <div class="icon start-icon"></div>
+                        <input type="text" id="start-manual" placeholder="Digite seu endereço">
+                    </div>
+                </div>
+                <button id="trace-manual-btn" class="option-button">Traçar Rota</button>
+            </div>
+
+            <div class="input-container" style="margin-top: 15px;">
+                <div class="input-wrapper">
+                    <div class="icon end-icon">&#x2022;</div>
+                    <input type="text" id="end-display" placeholder="Local de coleta mais próximo" disabled>
+                </div>
+            </div>
+        </div>
+        <div id="loader"></div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.7.5/proj4.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+    <script src="https://unpkg.com/lrm-osrm-v5@latest/dist/lrm-osrm-v5.min.js"></script>
+
+    <script>
+        // Coordenadas iniciais: Guarulhos
+        const guarulhosCoords = [-23.456, -46.533];
+        const map = L.map('map').setView(guarulhosCoords, 13);
+        const loader = document.getElementById('loader');
+        const statusText = document.getElementById('status');
+        
+        let locaisCampanha = [];
+        let routeControlInstance = null;
+        
+        // Definir projeção UTM para conversão
+        proj4.defs("EPSG:31983", "+proj=utm +zone=23 +south +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
+
+        // Camada de mapa
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }).addTo(map);
+
+        function createRoutingControl() {
+            if (routeControlInstance) {
+                map.removeControl(routeControlInstance);
+            }
+            routeControlInstance = L.Routing.control({
+                router: L.Routing.osrmv1(),
+                waypoints: [],
+                language: 'pt-BR',
+                routeWhileDragging: false,
+                draggableWaypoints: false,
+                createMarker: function(i, waypoint, n) {
+                    if (i === 0) {
+                        return L.marker(waypoint.latLng, {
+                            icon: L.icon({
+                                iconUrl: 'https://cdn.rawgit.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+                                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                                iconSize: [25, 41],
+                                iconAnchor: [12, 41],
+                                popupAnchor: [1, -34],
+                                shadowSize: [41, 41]
+                            })
+                        });
+                    } else if (i === n - 1) {
+                        return L.marker(waypoint.latLng, {
+                            icon: L.icon({
+                                iconUrl: 'https://cdn.rawgit.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+                                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                                iconSize: [25, 41],
+                                iconAnchor: [12, 41],
+                                popupAnchor: [1, -34],
+                                shadowSize: [41, 41]
+                            })
+                        });
+                    }
+                },
+                formatter: new L.Routing.Formatter({
+                    language: 'pt-BR',
+                    units: 'metric'
+                })
+            }).addTo(map);
+        }
+        
+        async function loadCampaignLocations() {
+            // ✅ Usando corsproxy.io - sem necessidade de clique diário
+            const wfsUrl = 'https://corsproxy.io/?' + encodeURIComponent(
+                'https://geoserver.guarulhos.sp.gov.br:8443/geoserver/public/wfs?service=WFS&version=1.1.0&request=GetFeature&typename=public:vw_tm_sdas_campanhadoagasalho2025&outputFormat=application/json'
+            );
+            
+            try {
+                const response = await fetch(wfsUrl);
+                if (!response.ok) {
+                    throw new Error(`Erro HTTP: ${response.status}`);
+                }
+                const data = await response.json();
+                
+                if (data.features && data.features.length > 0) {
+                    locaisCampanha = data.features.map(feature => {
+                        const utmCoords = feature.geometry.coordinates;
+                        const wgs84Coords = proj4("EPSG:31983", "EPSG:4326", utmCoords);
+                        return {
+                            nome: feature.properties.nom_local,
+                            lat: wgs84Coords[1],
+                            lng: wgs84Coords[0]
+                        };
+                    });
+                    
+                    // Adiciona marcadores no mapa
+                    locaisCampanha.forEach(local => {
+                        L.marker([local.lat, local.lng], {
+                            icon: L.icon({
+                                iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
+                                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                                iconSize: [25, 41],
+                                iconAnchor: [12, 41],
+                                popupAnchor: [1, -34],
+                                shadowSize: [41, 41]
+                            })
+                        })
+                        .addTo(map)
+                        .bindPopup(`<b>${local.nome}</b>`);
+                    });
+                    
+                    statusText.textContent = "Locais carregados. Buscando sua localização...";
+                    startGeolocation();
+                } else {
+                    statusText.textContent = 'Nenhum local da campanha encontrado.';
+                }
+            } catch (error) {
+                console.error('Erro ao carregar locais da campanha:', error);
+                statusText.textContent = 'Erro ao carregar dados. Veja o console.';
+                alert('Não foi possível carregar os locais. Verifique sua conexão.');
+                loader.style.display = 'none';
+            }
+        }
+        
+        function encontrarLocalMaisProximo(startLatLng) {
+            let localMaisProximo = null;
+            let menorDistancia = Infinity;
+
+            locaisCampanha.forEach(local => {
+                const localLatLng = L.latLng(local.lat, local.lng);
+                const distancia = startLatLng.distanceTo(localLatLng);
+                if (distancia < menorDistancia) {
+                    menorDistancia = distancia;
+                    localMaisProximo = local;
+                }
+            });
+            return localMaisProximo;
+        }
+
+        async function traceRoute(startLatLng) {
+            loader.style.display = 'block';
+            try {
+                if (!locaisCampanha || locaisCampanha.length === 0) {
+                    alert("Os locais de coleta ainda não foram carregados.");
+                    return;
+                }
+                
+                const localMaisProximo = encontrarLocalMaisProximo(startLatLng);
+                if (localMaisProximo) {
+                    const endLatLng = L.latLng(localMaisProximo.lat, localMaisProximo.lng);
+                    createRoutingControl();
+                    routeControlInstance.setWaypoints([startLatLng, endLatLng]).show();
+                    document.getElementById('end-display').value = localMaisProximo.nome;
+                    statusText.textContent = "Rota traçada com sucesso.";
+                } else {
+                    alert('Nenhum local próximo encontrado.');
+                }
+            } catch (error) {
+                console.error('Erro ao traçar rota:', error);
+                alert('Erro ao calcular rota.');
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+        
+        async function geocodeAddress(address) {
+            const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(address)}&format=json&limit=1`;
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                if (data && data.length > 0) {
+                    return L.latLng(data[0].lat, data[0].lon);
+                }
+                return null;
+            } catch (error) {
+                console.error('Erro na geocodificação:', error);
+                return null;
+            }
+        }
+
+        function onLocationFound(e) {
+            map.setView(e.latlng, 15);
+            traceRoute(e.latlng);
+        }
+
+        function onLocationError(e) {
+            loader.style.display = 'none';
+            statusText.textContent = 'Não foi possível obter sua localização.';
+            alert('Não foi possível acessar sua localização. Use o modo manual.');
+        }
+
+        function startGeolocation() {
+            map.off('locationfound', onLocationFound);
+            map.off('locationerror', onLocationError);
+            map.on('locationfound', onLocationFound);
+            map.on('locationerror', onLocationError);
+            map.locate({ setView: false, maxZoom: 16 });
+        }
+
+        // Botão: Usar localização
+        document.getElementById('btn-auto').addEventListener('click', () => {
+            document.getElementById('auto-section').style.display = 'block';
+            document.getElementById('manual-section').style.display = 'none';
+            document.getElementById('btn-auto').classList.add('active-option');
+            document.getElementById('btn-manual').classList.remove('active-option');
+            statusText.textContent = "Buscando sua localização...";
+            loader.style.display = 'block';
+            map.locate({ setView: false, maxZoom: 16 });
+        });
+
+        // Botão: Digitar endereço
+        document.getElementById('btn-manual').addEventListener('click', () => {
+            document.getElementById('auto-section').style.display = 'none';
+            document.getElementById('manual-section').style.display = 'block';
+            document.getElementById('btn-auto').classList.remove('active-option');
+            document.getElementById('btn-manual').classList.add('active-option');
+            statusText.textContent = "Digite um endereço para traçar a rota.";
+            if (routeControlInstance) {
+                map.removeControl(routeControlInstance);
+            }
+        });
+
+        // Botão: Traçar rota manual
+        document.getElementById('trace-manual-btn').addEventListener('click', async () => {
+            const address = document.getElementById('start-manual').value.trim();
+            if (!address) {
+                alert('Por favor, digite um endereço.');
+                return;
+            }
+            loader.style.display = 'block';
+            const latlng = await geocodeAddress(address);
+            if (latlng) {
+                await traceRoute(latlng);
+            } else {
+                loader.style.display = 'none';
+                alert('Endereço não encontrado. Tente novamente.');
+            }
+        });
+
+        // Carregar ao iniciar
+        window.onload = () => {
+            loader.style.display = 'block';
+            loadCampaignLocations();
+        };
+    </script>
+</body>
+</html>
